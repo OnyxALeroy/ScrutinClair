@@ -23,6 +23,9 @@ class VulgarisationDossier
     #[ORM\Column(length: 100, nullable: true)]
     private ?string $modele = null;
 
+    #[ORM\Column(length: 100, nullable: true)]
+    private ?string $documentUid = null;
+
     #[ORM\Column(type: Types::DATETIMETZ_IMMUTABLE)]
     private ?\DateTimeImmutable $createdAt = null;
 
@@ -74,6 +77,18 @@ class VulgarisationDossier
     public function getModele(): ?string
     {
         return $this->modele;
+    }
+
+    public function getDocumentUid(): ?string
+    {
+        return $this->documentUid;
+    }
+
+    public function setDocumentUid(?string $documentUid): static
+    {
+        $this->documentUid = $documentUid;
+
+        return $this;
     }
 
     public function setModele(?string $modele): static

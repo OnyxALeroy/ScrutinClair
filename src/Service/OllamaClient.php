@@ -87,6 +87,9 @@ final class OllamaClient
             }
 
             $data = $response->toArray(false);
+            if ('length' === ($data['done_reason'] ?? null)) {
+                throw new \RuntimeException('Réponse IA interrompue : limite de génération atteinte.');
+            }
             $contenu = $data['message']['content'] ?? null;
             if (!\is_string($contenu) || '' === trim($contenu)) {
                 throw new \RuntimeException('Réponse Ollama vide ou inattendue.');

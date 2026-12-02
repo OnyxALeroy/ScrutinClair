@@ -46,10 +46,35 @@ docker compose exec -T -u root php sh -c 'rm -rf /var/www/symfony/data'
 | `make db-reset` | Supprime la base, la recrée et rejoue les migrations. |
 | `make restart` | Redémarre les conteneurs. |
 
+### Couverture et actualisation
+
+`make audit` indique la période des
+scrutins présents, la date du dernier import connu, les résumés, les décomptes
+officiels et les votes sans groupe associé. Une période affichée ne garantit pas
+que tous les scrutins de cette période sont présents. Les dates d'import avant
+l'ajout de ce suivi restent inconnues.
+
+Après la migration, `make backfill-textes` complète les décomptes officiels de
+l'Assemblée à partir des archives locales. Les imports suivants alimentent aussi
+ces décomptes pour les deux chambres.
+
+`make actualiser` met à jour les personnalités, les scrutins de l'Assemblée et les
+deux dernières sessions du Sénat. Pour l'exécuter chaque jour, programmer sur
+l'hôte la ligne suivante avec cron ou le planificateur de votre hébergeur (le projet
+ne modifie pas le cron de la machine). Adapter les chemins et l'horaire :
+
+```bash
+0 4 * * * cd /chemin/vers/ScrutinClair && make actualiser >> /chemin/vers/scrutinclair-import.log 2>&1
+```
+
+Surveiller les codes de sortie et journaux du planificateur. Les imports concurrents sont
+refusés par Symfony Lock ; pour plusieurs serveurs, configurer `LOCK_DSN` avec un
+stockage partagé. Les fichiers d'archive sont rafraîchis au plus tôt après 24 h.
+
 ## IA / vulgarisation
 
 Les résumés « en clair » sont produits par [Ollama](https://ollama.com/) (modèle
-`qwen2.5:7b-instruct` par défaut), lancé dans un conteneur dédié. Ce conteneur est
+`qwen2.5:1.5b-instruct` par défaut dans l'application), lancé dans un conteneur dédié. Ce conteneur est
 lourd : il n'est construit et démarré que si le profil Docker `ai` est activé.
 
 | Cible | Effet |
@@ -91,6 +116,12 @@ make vulgarise-status   # compteurs d'avancement
 
 La commande `app:vulgariser` refuse de s'exécuter si `AI_ENABLED=0` : aucun rapport ne
 peut alors être produit.
+
+Les documents longs sont traités par morceaux sur toute leur longueur. Les nouveaux
+résumés de dossier conservent l'identifiant du document utilisé ; pour les
+amendements, seul le dispositif est résumé. La qualité dépend toujours du modèle :
+les limites observées et la méthode de contrôle figurent dans
+[`docs/qualite-ia.md`](docs/qualite-ia.md).
 
 ## Thèmes politiques
 

@@ -10,7 +10,7 @@ OLLAMA = ollama
 # figé, un changement de configuration ne peut donc pas vider la base).
 VOLUME_DB = scrutinclair_db-data
 VOLUME_OLLAMA = scrutinclair_ollama-models
-MODEL ?= qwen2.5:7b-instruct
+MODEL ?= qwen2.5:1.5b-instruct
 N ?= 100
 VULG_OPTS ?=
 
@@ -99,6 +99,14 @@ import-votes: ## Recrée les votes depuis les JSON sans toucher aux données IA 
 
 import-senat: ## Importe les sénateurs, groupes et scrutins du Sénat (1Go de RAM)
 	docker compose exec $(PHP) php -d memory_limit=1G bin/console app:import-senat --no-debug
+
+actualiser: ## Actualise les personnalités, les scrutins AN et les deux dernières sessions Sénat
+	docker compose exec -T $(PHP) php -d memory_limit=1G bin/console app:import-personnalites --no-debug
+	docker compose exec -T $(PHP) php -d memory_limit=1G bin/console app:import-assemblee --no-debug
+	docker compose exec -T $(PHP) php -d memory_limit=1G bin/console app:import-senat --from-year=$$(($$(date +%Y) - 1)) --no-debug
+
+audit: ## Affiche la couverture des données locales
+	docker compose exec -T $(PHP) bin/console app:audit-donnees --no-debug
 
 backfill-textes: ## Complète les métadonnées des textes AN depuis les JSON locaux
 	docker compose exec $(PHP) php -d memory_limit=1G bin/console app:backfill-textes-an --no-debug

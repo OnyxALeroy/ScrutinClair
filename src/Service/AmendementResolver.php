@@ -30,7 +30,7 @@ final class AmendementResolver
     }
 
     /**
-     * @return array{amendementUid: string, dossierRef: ?string, texteUid: ?string, contenu: string}|null
+     * @return array{amendementUid: string, dossierRef: ?string, texteUid: ?string, contenu: string, dispositif: string}|null
      */
     public function resolve(Texte $texte): ?array
     {
@@ -55,7 +55,7 @@ final class AmendementResolver
     }
 
     /**
-     * @return array{amendementUid: string, dossierRef: ?string, texteUid: ?string, contenu: string}|null
+     * @return array{amendementUid: string, dossierRef: ?string, texteUid: ?string, contenu: string, dispositif: string}|null
      */
     private function chargerAmendement(string $uid): ?array
     {
@@ -85,9 +85,11 @@ final class AmendementResolver
         }
 
         $contenuAuteur = $amendement['corps']['contenuAuteur'] ?? [];
+        $dispositif = isset($contenuAuteur['dispositif']) ? $this->htmlExtractor->extract((string) $contenuAuteur['dispositif']) : '';
+        $expose = isset($contenuAuteur['exposeSommaire']) ? $this->htmlExtractor->extract((string) $contenuAuteur['exposeSommaire']) : '';
         $morceaux = array_filter([
-            isset($contenuAuteur['exposeSommaire']) ? $this->htmlExtractor->extract((string) $contenuAuteur['exposeSommaire']) : null,
-            isset($contenuAuteur['dispositif']) ? $this->htmlExtractor->extract((string) $contenuAuteur['dispositif']) : null,
+            '' !== $dispositif ? "Dispositif proposé :\n".$dispositif : null,
+            '' !== $expose ? "Arguments de l'auteur (exposé des motifs) :\n".$expose : null,
         ]);
 
         return [
@@ -95,6 +97,7 @@ final class AmendementResolver
             'dossierRef' => $this->dossierRefFromEntry($entryName),
             'texteUid' => \is_string($amendement['texteLegislatifRef'] ?? null) ? $amendement['texteLegislatifRef'] : null,
             'contenu' => implode("\n\n", $morceaux),
+            'dispositif' => $dispositif,
         ];
     }
 

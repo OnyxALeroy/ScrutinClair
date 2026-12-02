@@ -43,7 +43,7 @@ final class VulgarisationGenerator
     {
         if ($this->estScrutinAmendement($texte)) {
             $amendement = $this->amendements->resolve($texte);
-            if (null !== $amendement && '' !== trim($amendement['contenu'])) {
+            if (null !== $amendement && '' !== trim($amendement['dispositif'])) {
                 return [
                     'type' => 'amendement',
                     'source' => $amendement['amendementUid'],
@@ -52,6 +52,9 @@ final class VulgarisationGenerator
                     'amendement' => $amendement,
                 ];
             }
+
+            // Un résumé du dossier seul ne décrit pas l'amendement voté.
+            return null;
         }
 
         $dossierRef = $texte->getDossierRef();
@@ -85,10 +88,12 @@ final class VulgarisationGenerator
 
         // 1. Vulgarisation du texte de loi (mutualisée par dossier).
         $vulgLoi = null;
+        $documentUid = null;
         $themes = [];
         if (null !== $source['dossierRef']) {
             $dossier = $this->vulgarisationDossier($source['dossierRef'], $onEtape);
             $vulgLoi = $dossier['contenu'];
+            $documentUid = $dossier['documentUid'];
             $themes = $dossier['themes'];
         }
 
@@ -98,7 +103,9 @@ final class VulgarisationGenerator
                 $onEtape('amendement', 1, 1);
             }
 
-            $contenuAmendement = $source['amendement']['contenu'];
+            // Les motifs expriment les intentions de l'auteur et peuvent différer
+            // du dispositif. Seul le dispositif est résumé comme proposition.
+            $contenuAmendement = $source['amendement']['dispositif'];
             $vulgAmendement = $this->vulgarisateur->vulgariserAmendement($contenuAmendement);
 
             // L'amendement est classé sur son texte brut, plus signalétique
@@ -106,8 +113,11 @@ final class VulgarisationGenerator
             $themes = $this->fusionner($themes, $this->classifieur->classer($contenuAmendement));
 
             return [
-                'contenu' => implode("\n\n", array_filter([$vulgLoi, $vulgAmendement])),
-                'source' => $source['source'],
+                'contenu' => implode("\n\n", array_filter([
+                    null !== $vulgLoi ? "Contexte du dossier\n\n".$vulgLoi : null,
+                    "L'amendement\n\n".$vulgAmendement,
+                ])),
+                'source' => 'amendement:'.$source['source'].(null !== $documentUid ? ';document:'.$documentUid : ''),
                 'themes' => $themes,
             ];
         }
@@ -116,7 +126,7 @@ final class VulgarisationGenerator
             return null;
         }
 
-        return ['contenu' => $vulgLoi, 'source' => $source['source'], 'themes' => $themes];
+        return ['contenu' => $vulgLoi, 'source' => 'document:'.$documentUid, 'themes' => $themes];
     }
 
     /**
@@ -124,21 +134,22 @@ final class VulgarisationGenerator
      *
      * @param callable(string, int, int): void|null $onEtape
      *
-     * @return array{contenu: ?string, themes: list<Theme>}
+     * @return array{contenu: ?string, documentUid: ?string, themes: list<Theme>}
      */
     private function vulgarisationDossier(string $dossierRef, ?callable $onEtape): array
     {
         $cache = $this->vulgarisationDossierRepository->findOneBy(['dossierRef' => $dossierRef]);
-        if (null !== $cache && null !== $cache->getContenu()) {
+        if (null !== $cache && null !== $cache->getContenu() && null !== $cache->getDocumentUid()) {
             return [
                 'contenu' => $cache->getContenu(),
+                'documentUid' => $cache->getDocumentUid(),
                 'themes' => $this->themesDepuisCache($cache),
             ];
         }
 
         $uids = $this->dossiers->texteUidsForDossier($dossierRef);
         if ([] === $uids) {
-            return ['contenu' => null, 'themes' => []];
+            return ['contenu' => null, 'documentUid' => null, 'themes' => []];
         }
 
         $contenu = null;
@@ -151,7 +162,7 @@ final class VulgarisationGenerator
         }
 
         if (null === $contenu) {
-            return ['contenu' => null, 'themes' => []];
+            return ['contenu' => null, 'documentUid' => null, 'themes' => []];
         }
 
         $vulgarisation = $this->vulgarisateur->vulgariserTexteLoi(
@@ -163,15 +174,17 @@ final class VulgarisationGenerator
         // contenu réel du texte de loi.
         $themes = $this->classifieur->classer($vulgarisation);
 
-        $cache = new VulgarisationDossier();
+        $cache ??= new VulgarisationDossier();
         $cache->setDossierRef($dossierRef);
         $cache->setContenu($vulgarisation);
         $cache->setModele($this->vulgarisateur->modele());
+        $cache->setDocumentUid($uid);
+        $cache->setCreatedAt(new \DateTimeImmutable());
         $cache->setThemes($this->libelles($themes));
         $this->entityManager->persist($cache);
         $this->entityManager->flush();
 
-        return ['contenu' => $vulgarisation, 'themes' => $themes];
+        return ['contenu' => $vulgarisation, 'documentUid' => $uid, 'themes' => $themes];
     }
 
     /**

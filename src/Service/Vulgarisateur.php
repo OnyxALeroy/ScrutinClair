@@ -20,9 +20,10 @@ N'utilise aucune syntaxe Markdown : pas de #, pas d'étoiles, pas de tirets de l
 par un titre court terminé par un point, mais jamais avec des symboles.
 Commence directement par l'explication : aucun préambule, aucune formule du type
 « Voici une reformulation… », aucun rappel de la consigne ni du nombre de mots.
-Règle la plus importante : tu ne recopies jamais le texte source. Tu le reformules
-avec tes propres mots, comme si tu l'expliquais à un ami. Tu ne cites aucun numéro
-d'article, aucune référence de code, aucun « article 1er ».
+Reformule avec tes propres mots, sans ajouter de fait extérieur au texte fourni.
+Respecte les chiffres, conditions, exceptions et dates. Distingue ce qui est proposé
+de ce qui est déjà en vigueur. En cas d'ambiguïté, ne la résous pas par invention.
+Tu peux citer un numéro d'article quand il aide à retrouver la source.
 PROMPT;
 
     /** Préambules que les petits modèles ajoutent parfois avant le vrai contenu. */
@@ -34,30 +35,11 @@ PROMPT;
         '/^(?:en\s+)?\d{2,4}\s*(?:à|et|-|–)\s*\d{2,4}\s*mots?[^.\n]{0,80}?[:.]\s*/iu',
     ];
 
-    /**
-     * Exemple de vulgarisation : les petits modèles recopient le texte source
-     * s'ils n'ont pas d'exemple sous les yeux.
-     */
-    private const EXEMPLE = <<<'PROMPT'
-Exemple de vulgarisation attendue :
-« Cette loi crée un dispositif d'aide pour les entreprises de moins de dix salariés.
-Chaque entreprise créée après 2024 reçoit 1 500 euros par salarié pendant deux ans
-pour l'aider à embaucher. Seules les entreprises de moins de dix personnes en
-bénéficient, et l'aide est versée pendant deux ans. »
-PROMPT;
-
     /** Taille approximative d'un morceau, en caractères (~1 token ≈ 4 caractères). */
     private const TAILLE_MORCEAU = 10000;
 
     /** En dessous de cette taille, on appelle directement le modèle. */
     private const SEUIL_DIRECT = 9000;
-
-    /**
-     * On ne vulgarise que le début du texte de loi : les lois analysed
-     * dépassent les 500 000 caractères, et les traiter en entier coûterait
-     * des heures de calcul pour un résultat équivalent.
-     */
-    private const TAILLE_SOURCE_MAX = 30000;
 
     public function __construct(private readonly OllamaClient $ollama)
     {
@@ -74,12 +56,12 @@ PROMPT;
     public function vulgariserTexteLoi(string $contenu, ?callable $onEtape = null): string
     {
         return $this->vulgariser(
-            mb_substr($contenu, 0, self::TAILLE_SOURCE_MAX),
+            $contenu,
             $onEtape,
             "Voici le texte d'un projet ou d'une proposition de loi débattu à l'Assemblée nationale.",
             'Écris entre 200 et 350 mots pour le grand public. '
-                ."Explique ce que la loi prévoit concrètement, pour qui, et pourquoi c'est important. "
-                .'Reformule avec tes propres mots, sans citer les articles. '
+                .'Explique ce que le texte prévoit concrètement, pour qui, et ses principales conditions. '
+                .'Reformule avec tes propres mots et indique les limites ou exceptions importantes. '
                 ."Commence directement par l'explication, sans préambule ni formule du type « Voici… »."
         );
     }
@@ -89,17 +71,30 @@ PROMPT;
      */
     public function vulgariserAmendement(string $contenu, ?callable $onEtape = null): string
     {
-        return $this->vulgariser(
+        $resume = $this->vulgariser(
             $contenu,
             $onEtape,
             <<<'PROMPT'
 Voici le texte d'un amendement déposé à l'Assemblée nationale (dispositif et éventuel
 exposé des motifs). Ton travail : expliquer au grand public ce que cet amendement change.
+Le dispositif détermine ce que l'amendement propose. L'exposé des motifs exprime les
+arguments de son auteur : ne transforme pas ses intentions en conditions du dispositif.
+Conserve précisément les alternatives, notamment « ou », et les éventuelles exceptions.
 PROMPT,
             'Rédige 2 à 4 phrases claires expliquant ce que propose concrètement cet amendement. '
+                .'Conserve toutes les conditions et toutes les options reliées par « ou ». '
+                .'Ne prête pas de conséquences ou de raisons qui ne figurent pas dans le dispositif. '
                 .'Commence par « Cet amendement propose de… ». Pas de jargon, pas de préambule.',
             300,
         );
+
+        // Une alternative effacée peut inverser le sens d'une condition. Ce
+        // contrôle élémentaire ne dispense pas d'une relecture du résumé.
+        if (preg_match('/\bou\b/iu', $contenu) && !preg_match('/\bou\b/iu', $resume)) {
+            throw new \RuntimeException("Le résumé de l'amendement a omis une alternative présente dans le dispositif.");
+        }
+
+        return $resume;
     }
 
     private function vulgariser(string $contenu, ?callable $onEtape, string $consigne, string $demande, int $numPredict = 700): string
@@ -136,12 +131,28 @@ PROMPT,
 
         $this->notifier($onEtape, $total, $total);
 
+        $synthese = implode("\n\n", $resumes);
+        while (mb_strlen($synthese) > self::TAILLE_MORCEAU) {
+            $reductions = [];
+            foreach ($this->decouper($synthese) as $morceau) {
+                $reductions[] = $this->reformuler(
+                    'Voici des résumés de parties successives du même document.',
+                    'Condense-les sans ajouter de faits, en conservant les chiffres, conditions et exceptions importants.',
+                    $morceau,
+                    500,
+                );
+            }
+            $reduit = implode("\n\n", $reductions);
+            if (mb_strlen($reduit) >= mb_strlen($synthese)) {
+                throw new \RuntimeException('Impossible de condenser les résumés sans dépasser la taille du contexte.');
+            }
+            $synthese = $reduit;
+        }
+
         return $this->reformuler(
-            $demande."\n\nVoici les résumés successifs des différentes parties du texte de loi. "
-                ."Fusionne-les en un seul texte fluide et cohérent.\n\n--- RESUMES ---\n"
-                .implode("\n\n", $resumes),
-            self::SYSTEME,
-            implode("\n\n", $resumes),
+            'Voici les résumés successifs du document. Fusionne-les en un texte cohérent.',
+            $demande,
+            $synthese,
             700,
         );
     }

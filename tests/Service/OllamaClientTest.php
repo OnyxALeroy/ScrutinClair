@@ -31,4 +31,15 @@ final class OllamaClientTest extends TestCase
 
         $ollama->chat('Système', 'Question');
     }
+
+    public function testRefuseUneReponseInterrompueParLaLimiteDeGeneration(): void
+    {
+        $client = new MockHttpClient(new MockResponse(json_encode([
+            'done_reason' => 'length', 'message' => ['content' => 'Une phrase incomplète'],
+        ], JSON_THROW_ON_ERROR), ['response_headers' => ['Content-Type' => 'application/json']]));
+
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('limite de génération');
+        (new OllamaClient($client, 'modele', 8192))->chat('Système', 'Question');
+    }
 }

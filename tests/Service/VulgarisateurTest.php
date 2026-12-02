@@ -109,4 +109,35 @@ final class VulgarisateurTest extends TestCase
         self::assertSame($appels, \count($etapes) + 1);
         self::assertNotEmpty($etapes);
     }
+
+    public function testLeDernierPassageDUnTexteLongEstBienTransmisAuModele(): void
+    {
+        $messages = [];
+        $client = new MockHttpClient(static function (string $method, string $url, array $options) use (&$messages): MockResponse {
+            $body = json_decode($options['body'], true, 512, JSON_THROW_ON_ERROR);
+            $messages[] = $body['messages'][1]['content'];
+
+            return new MockResponse(json_encode(['message' => ['content' => 'Résumé du passage.']], JSON_THROW_ON_ERROR), [
+                'response_headers' => ['Content-Type' => 'application/json'],
+            ]);
+        });
+
+        $texte = str_repeat("Une disposition décrit la procédure.\n\n", 1500).'FIN DU DOCUMENT : une exception concerne les mineurs.';
+        (new Vulgarisateur(new OllamaClient($client, 'modele', 8192)))->vulgariserTexteLoi($texte);
+
+        self::assertTrue(array_any($messages, static fn (string $message): bool => str_contains($message, 'FIN DU DOCUMENT')));
+    }
+
+    public function testRefuseUnResumeQuiOmetUneAlternativeDuDispositif(): void
+    {
+        $client = new MockHttpClient(static fn () => new MockResponse(json_encode([
+            'message' => ['content' => 'Cet amendement impose que les personnes aient bénéficié de soins palliatifs.'],
+        ], JSON_THROW_ON_ERROR), ['response_headers' => ['Content-Type' => 'application/json']]));
+
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('omis une alternative');
+        (new Vulgarisateur(new OllamaClient($client, 'modele', 8192)))->vulgariserAmendement(
+            'Avoir bénéficié de soins palliatifs ou se les être vu proposer.'
+        );
+    }
 }
