@@ -30,7 +30,7 @@ final class BackfillTextesAnCommand extends Command
         $fichiers = glob($this->projectDir.'/data/scrutins_extraits/json/*.json') ?: [];
         $misAJour = 0;
         $ignores = 0;
-        $sql = "UPDATE texte SET date_scrutin = ?, resultat = ?, non_votants = ?, chambre = 'AN' WHERE uid_scrutin = ?";
+        $sql = "UPDATE texte SET date_scrutin = ?, resultat = ?, non_votants = ?, pour_officiel = ?, contre_officiel = ?, abstentions_officielles = ?, chambre = 'AN' WHERE uid_scrutin = ?";
 
         foreach ($fichiers as $index => $fichier) {
             $contenu = file_get_contents($fichier);
@@ -54,11 +54,15 @@ final class BackfillTextesAnCommand extends Command
             $resultat = \is_string($resultat) && '' !== $resultat ? ucfirst(mb_strtolower($resultat, 'UTF-8')) : null;
             $nonVotants = $scrutin['syntheseVote']['decompte']['nonVotants'] ?? null;
             $nonVotants = is_numeric($nonVotants) ? (int) $nonVotants : null;
+            $decompte = $scrutin['syntheseVote']['decompte'] ?? [];
 
             $this->connection->executeStatement($sql, [
                 \is_string($date) && '' !== $date ? substr($date, 0, 10) : null,
                 $resultat,
                 $nonVotants,
+                is_numeric($decompte['pour'] ?? null) ? (int) $decompte['pour'] : null,
+                is_numeric($decompte['contre'] ?? null) ? (int) $decompte['contre'] : null,
+                is_numeric($decompte['abstentions'] ?? null) ? (int) $decompte['abstentions'] : null,
                 $uid,
             ]);
             ++$misAJour;

@@ -7,7 +7,7 @@ RUN apk add --no-cache libpq-dev libzip-dev \
 COPY --from=composer:latest /usr/bin/composer /usr/bin/composer
 WORKDIR /var/www/symfony
 
-# copy entrypoint to clear import logs on container start
+# Conserver l'historique des imports lors du démarrage du conteneur.
 COPY docker/php/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 RUN chmod +x /usr/local/bin/docker-entrypoint.sh
 ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]

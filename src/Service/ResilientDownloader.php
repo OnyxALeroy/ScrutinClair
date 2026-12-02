@@ -12,71 +12,61 @@ class ResilientDownloader
 
     public function download(string $url, string $destinationPath): void
     {
-        $maxRetries = 15; // On s'autorise 15 reprises en cas de coupure
-        $attempt = 0;
+        if (is_file($destinationPath) && filesize($destinationPath) > 0 && filemtime($destinationPath) >= time() - 86400) {
+            return;
+        }
 
-        while ($attempt < $maxRetries) {
-            ++$attempt;
-
-            // 1. On regarde si on a déjà téléchargé un bout du fichier
-            $currentSize = file_exists($destinationPath) ? filesize($destinationPath) : 0;
-            $headers = [];
-
-            if ($currentSize > 0) {
-                // 2. On demande au serveur de reprendre exactement à cet octet
-                $headers['Range'] = 'bytes='.$currentSize.'-';
+        // Une archive existante peut avoir changé, même si sa taille est identique.
+        // Toujours télécharger une copie entière, sans toucher à la précédente avant succès.
+        for ($attempt = 1; $attempt <= 3; ++$attempt) {
+            $temporary = tempnam(dirname($destinationPath), '.download-');
+            if (false === $temporary) {
+                throw new \RuntimeException('Impossible de créer un fichier temporaire pour le téléchargement.');
             }
 
             try {
-                $response = $this->httpClient->request('GET', $url, [
-                    'headers' => $headers,
-                    'timeout' => 30, // Si le serveur fige 30s, on coupe et on relance
-                    'http_version' => '1.1', // Évite les bugs HTTP/2 de l'Assemblée
-                ]);
-
-                $statusCode = $response->getStatusCode();
-
-                // 416 "Range Not Satisfiable" = le fichier est déjà à 100% sur notre disque
-                if (416 === $statusCode) {
-                    return;
+                $response = $this->httpClient->request('GET', $url, ['timeout' => 30, 'http_version' => '1.1']);
+                if (200 !== $response->getStatusCode()) {
+                    throw new \RuntimeException(sprintf('Téléchargement impossible : HTTP %d.', $response->getStatusCode()));
                 }
 
-                // 206 "Partial Content" (reprise réussie) ou 200 "OK" (nouveau fichier)
-                if (200 !== $statusCode && 206 !== $statusCode) {
-                    throw new \Exception('Erreur HTTP inattendue : '.$statusCode);
+                $file = fopen($temporary, 'wb');
+                if (false === $file) {
+                    throw new \RuntimeException('Impossible d’écrire le fichier temporaire.');
+                }
+                try {
+                    foreach ($this->httpClient->stream($response) as $chunk) {
+                        $content = $chunk->getContent();
+                        if (strlen($content) !== fwrite($file, $content)) {
+                            throw new \RuntimeException('Écriture incomplète du téléchargement.');
+                        }
+                    }
+                } finally {
+                    fclose($file);
                 }
 
-                // 3. On ouvre le fichier en mode "a" (append/ajout) si on reprend, sinon "w" (write/écrasement)
-                $mode = ($currentSize > 0 && 206 === $statusCode) ? 'a' : 'w';
-                $fileHandler = fopen($destinationPath, $mode);
-
-                // 4. On écrit le flux au fur et à mesure pour ne pas saturer la RAM
-                foreach ($this->httpClient->stream($response) as $chunk) {
-                    fwrite($fileHandler, $chunk->getContent());
+                if (str_ends_with(mb_strtolower($destinationPath), '.zip')) {
+                    $zip = new \ZipArchive();
+                    if (true !== $zip->open($temporary, \ZipArchive::CHECKCONS)) {
+                        throw new \RuntimeException('L’archive téléchargée est invalide ou incomplète.');
+                    }
+                    $zip->close();
                 }
 
-                fclose($fileHandler);
+                if (!rename($temporary, $destinationPath)) {
+                    throw new \RuntimeException('Impossible de remplacer le fichier téléchargé.');
+                }
 
-                // Si on arrive ici sans plantage, le fichier est terminé !
                 return;
             } catch (\Throwable $e) {
-                // La connexion a sauté. On ferme proprement le fichier s'il était ouvert.
-                if (isset($fileHandler) && is_resource($fileHandler)) {
-                    fclose($fileHandler);
+                if (is_file($temporary)) {
+                    unlink($temporary);
                 }
-
-                echo "[Tentative $attempt/$maxRetries] Erreur : ".$e->getMessage()."\n";
-
-                // Si c'est une erreur 404, ça ne sert à rien de réessayer
-                if (str_contains($e->getMessage(), '404')) {
-                    throw new \Exception("Arrêt immédiat : Le fichier n'existe pas (Erreur 404). Vérifiez l'URL : '".$url."'");
+                if (3 === $attempt) {
+                    throw new \RuntimeException(sprintf('Échec du téléchargement de %s après %d tentatives.', $url, $attempt), 0, $e);
                 }
-
-                // On fait une pause de 2 secondes avant la prochaine tentative
-                sleep(2);
+                sleep($attempt);
             }
         }
-
-        throw new \Exception("Échec du téléchargement de $url après $maxRetries tentatives.");
     }
 }

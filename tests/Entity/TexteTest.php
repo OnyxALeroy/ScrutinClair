@@ -52,4 +52,17 @@ final class TexteTest extends TestCase
             $groupe->getPositionPolitique(),
         );
     }
+
+    public function testVotesSansGroupeComptesMaisAbsentsDeLaVentilation(): void
+    {
+        $texte = new Texte();
+        $texte->addVote($this->vote('SOC', 'Pour'));
+        $texte->addVote((new Vote())->setStatut('Contre')->setPersonalite(new PersonnalitePolitique()));
+
+        $hemicycle = $texte->getHemicyclePolitique();
+        self::assertSame(2, $hemicycle['total']);
+        self::assertSame(1, $hemicycle['contre']);
+        self::assertSame(1, $hemicycle['sansGroupe']);
+        self::assertSame(1, $hemicycle['groupes'][0]['total']);
+    }
 }

@@ -65,13 +65,16 @@ final class SenatScrutinsImporter
                     break 2;
                 }
 
+                $ttlScrutin = $annee >= (int) date('Y') - 1 ? 86400 : null;
                 $html = $this->telecharger(
                     $this->urls->scrutinHtmlUrl($annee, $numero),
                     $this->cheminHtml($annee, $numero),
+                    $ttlScrutin,
                 );
                 $json = $this->telecharger(
                     $this->urls->scrutinJsonUrl($annee, $numero),
                     $this->cheminJson($annee, $numero),
+                    $ttlScrutin,
                 );
                 if (null === $html || null === $json) {
                     continue;
@@ -102,10 +105,22 @@ final class SenatScrutinsImporter
                 $existeDeja = !$force && $this->connexionVotesExiste($texte);
                 if (!$existeDeja) {
                     $this->entityManager->flush();
-                    if ($force) {
-                        $this->connection->executeStatement('DELETE FROM vote WHERE texte_id = ?', [$texte->getId()]);
+                    $this->connection->beginTransaction();
+                    try {
+                        $anciensVotes = $force ? (int) $this->connection->fetchOne('SELECT COUNT(*) FROM vote WHERE texte_id = ?', [$texte->getId()]) : 0;
+                        $votesAvantScrutin = $compteurs['votes'];
+                        if ($force) {
+                            $this->connection->executeStatement('DELETE FROM vote WHERE texte_id = ?', [$texte->getId()]);
+                        }
+                        $this->insererVotes($texte, $scrutin, $votes, $personnes, $groupes, $compteurs);
+                        if ($anciensVotes > 0 && $compteurs['votes'] === $votesAvantScrutin) {
+                            throw new \RuntimeException(sprintf('Réimport refusé pour %s : aucun vote individuel reconnu.', $uid));
+                        }
+                        $this->connection->commit();
+                    } catch (\Throwable $e) {
+                        $this->connection->rollBack();
+                        throw $e;
                     }
-                    $this->insererVotes($texte, $scrutin, $votes, $personnes, $groupes, $compteurs);
                 }
 
                 if (($compteurs['scrutins'] % 100) === 0) {
@@ -141,6 +156,10 @@ final class SenatScrutinsImporter
         $texte->setDateScrutin($scrutin->dateScrutin);
         $texte->setResultat($resultat);
         $texte->setNonVotants($scrutin->nonVotants);
+        $texte->setPourOfficiel($scrutin->pour);
+        $texte->setContreOfficiel($scrutin->contre);
+        $texte->setAbstentionsOfficielles($scrutin->abstentions);
+        $texte->setImporteAt(new \DateTimeImmutable());
     }
 
     private function connexionVotesExiste(Texte $texte): bool

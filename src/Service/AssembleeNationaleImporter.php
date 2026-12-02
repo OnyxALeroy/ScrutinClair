@@ -70,6 +70,7 @@ class AssembleeNationaleImporter
 
             $compteurTextes = 0;
             $compteurVotes = 0;
+            $votesSansPersonnalite = 0;
 
             $processed = 0;
             foreach ($finder as $file) {
@@ -111,18 +112,13 @@ class AssembleeNationaleImporter
                     $texteExistant = $texteRepository->findOneBy(['titre' => $titre]);
                 }
                 if (null !== $texteExistant) {
-                    if ($force) {
-                        // remove existing votes for this texte so we can reimport
-                        if (null !== $texteExistant->getId()) {
-                            $this->connection->executeStatement('DELETE FROM vote WHERE texte_id = ?', [$texteExistant->getId()]);
-                        }
-                    } else {
+                    if (!$force) {
                         continue;
                     }
                 }
 
-                // Création du Texte
-                $texte = new Texte();
+                // Réutiliser le scrutin existant préserve son identifiant et ses données IA.
+                $texte = $texteExistant ?? new Texte();
                 $texte->setTitre($titre);
                 $texte->setObjet($donneesScrutin['objet']['libelle'] ?? null);
                 $texte->setSynthese($donneesScrutin['objet']['dossierLegislatif']['libelle'] ?? null);
@@ -136,11 +132,17 @@ class AssembleeNationaleImporter
                 $texte->setDateScrutin($this->dateOuNull($donneesScrutin['dateScrutin'] ?? null));
                 $nonVotants = $donneesScrutin['syntheseVote']['decompte']['nonVotants'] ?? null;
                 $texte->setNonVotants(is_numeric($nonVotants) ? (int) $nonVotants : null);
+                $decompteOfficiel = $donneesScrutin['syntheseVote']['decompte'] ?? [];
+                $texte->setPourOfficiel(is_numeric($decompteOfficiel['pour'] ?? null) ? (int) $decompteOfficiel['pour'] : null);
+                $texte->setContreOfficiel(is_numeric($decompteOfficiel['contre'] ?? null) ? (int) $decompteOfficiel['contre'] : null);
+                $texte->setAbstentionsOfficielles(is_numeric($decompteOfficiel['abstentions'] ?? null) ? (int) $decompteOfficiel['abstentions'] : null);
+                $texte->setImporteAt(new \DateTimeImmutable());
 
                 $this->entityManager->persist($texte);
                 ++$compteurTextes;
 
                 // 4. LECTURE DES VOTES
+                $votesAvantScrutin = $compteurVotes;
                 $groupes = $donneesScrutin['ventilationVotes']['organe']['groupes']['groupe'] ?? [];
                 if (isset($groupes['organeRef'])) {
                     $groupes = [$groupes]; // Formatage forcé en tableau si un seul groupe
@@ -186,8 +188,28 @@ class AssembleeNationaleImporter
 
                                 $this->entityManager->persist($vote);
                                 ++$compteurVotes;
+                            } elseif ($uidActeur) {
+                                ++$votesSansPersonnalite;
                             }
                         }
+                    }
+                }
+
+                if (null !== $texteExistant) {
+                    // La suppression et la réinsertion sont atomiques : une erreur ne doit
+                    // jamais laisser le scrutin sans votes.
+                    $this->connection->beginTransaction();
+                    try {
+                        $anciensVotes = (int) $this->connection->fetchOne('SELECT COUNT(*) FROM vote WHERE texte_id = ?', [$texte->getId()]);
+                        if ($anciensVotes > 0 && $compteurVotes === $votesAvantScrutin) {
+                            throw new \RuntimeException(sprintf('Réimport refusé pour %s : aucun vote individuel reconnu.', $uid));
+                        }
+                        $this->connection->executeStatement('DELETE FROM vote WHERE texte_id = ?', [$texte->getId()]);
+                        $this->entityManager->flush();
+                        $this->connection->commit();
+                    } catch (\Throwable $e) {
+                        $this->connection->rollBack();
+                        throw $e;
                     }
                 }
 
@@ -195,8 +217,8 @@ class AssembleeNationaleImporter
                 if ($io) {
                     $io->progressAdvance();
                 }
+                ++$processed;
                 if (null !== $onProgress && $totalFichiers > 0) {
-                    ++$processed;
                     $onProgress((int) floor(($processed / $totalFichiers) * 100));
                 }
 
@@ -232,7 +254,12 @@ class AssembleeNationaleImporter
                 $io->progressFinish();
                 $io->newLine(2); // Saute deux lignes pour la lisibilité
                 $io->writeln("<info>Bilan final : $compteurTextes textes et $compteurVotes votes insérés en base de données.</info>");
+                if ($votesSansPersonnalite > 0) {
+                    $io->warning(sprintf('%d votes ignorés : personnalité introuvable.', $votesSansPersonnalite));
+                }
             }
+        } else {
+            throw new \RuntimeException('Impossible d’ouvrir l’archive des scrutins de l’Assemblée.');
         }
     }
 

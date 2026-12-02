@@ -51,6 +51,18 @@ class Texte
     #[ORM\Column(type: Types::SMALLINT, nullable: true)]
     private ?int $nonVotants = null;
 
+    #[ORM\Column(nullable: true)]
+    private ?int $pourOfficiel = null;
+
+    #[ORM\Column(nullable: true)]
+    private ?int $contreOfficiel = null;
+
+    #[ORM\Column(nullable: true)]
+    private ?int $abstentionsOfficielles = null;
+
+    #[ORM\Column(type: 'datetime_immutable', nullable: true)]
+    private ?\DateTimeImmutable $importeAt = null;
+
     #[ORM\Column(type: Types::TEXT, nullable: true)]
     private ?string $vulgarisation = null;
 
@@ -231,6 +243,54 @@ class Texte
         return $this;
     }
 
+    public function getPourOfficiel(): ?int
+    {
+        return $this->pourOfficiel;
+    }
+
+    public function setPourOfficiel(?int $nombre): static
+    {
+        $this->pourOfficiel = $nombre;
+
+        return $this;
+    }
+
+    public function getContreOfficiel(): ?int
+    {
+        return $this->contreOfficiel;
+    }
+
+    public function setContreOfficiel(?int $nombre): static
+    {
+        $this->contreOfficiel = $nombre;
+
+        return $this;
+    }
+
+    public function getAbstentionsOfficielles(): ?int
+    {
+        return $this->abstentionsOfficielles;
+    }
+
+    public function setAbstentionsOfficielles(?int $nombre): static
+    {
+        $this->abstentionsOfficielles = $nombre;
+
+        return $this;
+    }
+
+    public function getImporteAt(): ?\DateTimeImmutable
+    {
+        return $this->importeAt;
+    }
+
+    public function setImporteAt(?\DateTimeImmutable $date): static
+    {
+        $this->importeAt = $date;
+
+        return $this;
+    }
+
     public function getVulgarisation(): ?string
     {
         return $this->vulgarisation;
@@ -246,6 +306,16 @@ class Texte
     public function getVulgarisationSource(): ?string
     {
         return $this->vulgarisationSource;
+    }
+
+    public function getVulgarisationDocumentUid(): ?string
+    {
+        return 1 === preg_match('/(?:^|;)document:([A-Za-z0-9]+)(?:;|$)/', (string) $this->vulgarisationSource, $matches) ? $matches[1] : null;
+    }
+
+    public function getVulgarisationAmendementUid(): ?string
+    {
+        return 1 === preg_match('/(?:^|;)amendement:([A-Za-z0-9]+)(?:;|$)/', (string) $this->vulgarisationSource, $matches) ? $matches[1] : null;
     }
 
     public function setVulgarisationSource(?string $vulgarisationSource): static
@@ -408,17 +478,26 @@ class Texte
      * Prépare les données de l'hémicycle : un arc par groupe, découpé en
      * segments Pour / Contre / Abstention, avec le tracé SVG prêt à l'emploi.
      *
-     * @return array{total: int, pour: int, contre: int, abstention: int, groupes: list<array<string, mixed>>}
+     * @return array{total: int, pour: int, contre: int, abstention: int, sansGroupe: int, groupes: list<array<string, mixed>>}
      */
     public function getHemicyclePolitique(): array
     {
         $votesParGroupe = [];
         $totalVotes = 0;
+        $totalGroupes = 0;
+        $sansGroupe = 0;
         $totaux = ['Pour' => 0, 'Contre' => 0, 'Abstention' => 0];
 
         foreach ($this->getVotes() as $vote) {
+            $statut = $vote->getStatut();
+            if (!isset($totaux[$statut])) {
+                continue;
+            }
+            ++$totalVotes;
+            ++$totaux[$statut];
             $groupe = $vote->getGroupePolitique();
             if (!$groupe) {
+                ++$sansGroupe;
                 continue;
             }
 
@@ -434,12 +513,10 @@ class Texte
                 ];
             }
 
-            $statut = $vote->getStatut();
             if (isset($votesParGroupe[$uid][$statut])) {
                 ++$votesParGroupe[$uid][$statut];
                 ++$votesParGroupe[$uid]['total'];
-                ++$totalVotes;
-                ++$totaux[$statut];
+                ++$totalGroupes;
             }
         }
 
@@ -449,6 +526,7 @@ class Texte
                 'pour' => 0,
                 'contre' => 0,
                 'abstention' => 0,
+                'sansGroupe' => 0,
                 'groupes' => [],
             ];
         }
@@ -475,7 +553,7 @@ class Texte
                 continue;
             }
 
-            $part = ($donnees['total'] / $totalVotes) * 180.0;
+            $part = ($donnees['total'] / $totalGroupes) * 180.0;
             $debut = $angle;
             $fin = $angle - $part;
             $angle = $fin;
@@ -520,6 +598,7 @@ class Texte
             'pour' => $totaux['Pour'],
             'contre' => $totaux['Contre'],
             'abstention' => $totaux['Abstention'],
+            'sansGroupe' => $sansGroupe,
             'groupes' => $groupes,
         ];
     }

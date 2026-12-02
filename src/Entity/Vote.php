@@ -76,7 +76,7 @@ class Vote
         return $this->groupe;
     }
 
-    public function setGroupe(string $groupe): static
+    public function setGroupe(?string $groupe): static
     {
         $this->groupe = $groupe;
 

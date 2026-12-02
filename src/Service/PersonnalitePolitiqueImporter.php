@@ -34,19 +34,14 @@ class PersonnalitePolitiqueImporter
             mkdir($dataDir, 0777, true);
         }
 
-        // 1. Téléchargement robuste (sauté si l'archive est déjà extraite)
-        if (!$this->dejaExtrait($extractPath)) {
-            $this->downloader->download($this->urls->acteursZipUrl(), $zipPath);
-
-            $zip = new \ZipArchive();
-            if (true === $zip->open($zipPath)) {
-                $zip->extractTo($extractPath);
-                $zip->close();
-            } else {
-                echo "Erreur : Impossible d'extraire l'archive des acteurs.\n";
-
-                return;
-            }
+        // Rafraîchir également les fichiers extraits lorsque l'archive évolue.
+        $this->downloader->download($this->urls->acteursZipUrl(), $zipPath);
+        $zip = new \ZipArchive();
+        if (true === $zip->open($zipPath)) {
+            $zip->extractTo($extractPath);
+            $zip->close();
+        } else {
+            throw new \RuntimeException("Impossible d'extraire l'archive des acteurs.");
         }
 
         // 2. Import des groupes politiques

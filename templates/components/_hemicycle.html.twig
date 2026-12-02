@@ -1,7 +1,15 @@
 {% set data = texte.hemicyclePolitique %}
 
+{% if texte.pourOfficiel is not null and texte.contreOfficiel is not null and texte.abstentionsOfficielles is not null %}
+    <p><strong>Décompte officiel :</strong> {{ texte.pourOfficiel }} pour · {{ texte.contreOfficiel }} contre · {{ texte.abstentionsOfficielles }} abstention{{ texte.abstentionsOfficielles > 1 ? 's' : '' }}{% if texte.nonVotants is not null %} · {{ texte.nonVotants }} non-votant{{ texte.nonVotants > 1 ? 's' : '' }}{% endif %}.</p>
+    {% if data.pour != texte.pourOfficiel or data.contre != texte.contreOfficiel or data.abstention != texte.abstentionsOfficielles %}
+        <p class="ia-note">Le détail individuel enregistré ne correspond pas entièrement au décompte officiel. Consultez la source pour le détail complet.</p>
+    {% endif %}
+{% endif %}
+
 {% if data.total > 0 %}
     <div class="hemicycle-block">
+        {% if data.groupes is not empty %}
         <div class="hemicycle" data-hemicycle>
             <svg class="hemicycle__svg" viewBox="0 0 400 205" role="img"
                  aria-label="Répartition des votes par groupe politique">
@@ -21,19 +29,22 @@
             </svg>
 
             <div class="hemicycle__total">
-                <strong>{{ data.total }}</strong>
-                <span>Votants</span>
+                <strong>{{ data.total - data.sansGroupe }}</strong>
+                <span>votes avec groupe</span>
             </div>
 
             <div class="hemicycle__tooltip" role="tooltip" aria-hidden="true"></div>
         </div>
+        {% endif %}
 
         <p class="hemicycle-summary">
+            <strong>Votes individuels enregistrés :</strong>
             <span class="legend-pour">Pour {{ data.pour }}</span>
             <span class="legend-contre">Contre {{ data.contre }}</span>
             <span class="legend-abstention">Abstentions {{ data.abstention }}</span>
         </p>
+        {% if data.sansGroupe %}<p class="ia-note">{{ data.sansGroupe }} vote{{ data.sansGroupe > 1 ? 's' : '' }} sans groupe associé ne figure{{ data.sansGroupe > 1 ? 'nt' : '' }} pas dans l'hémicycle.</p>{% endif %}
     </div>
 {% else %}
-    <p class="empty-state">Aucun vote enregistré pour ce texte.</p>
+    <p class="empty-state">Aucun vote individuel enregistré pour ce scrutin.</p>
 {% endif %}

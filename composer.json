@@ -17,6 +17,7 @@
         "symfony/flex": "^2",
         "symfony/framework-bundle": "8.1.*",
         "symfony/http-client": "^8.1",
+        "symfony/lock": "8.1.*",
         "symfony/mime": "8.1.*",
         "symfony/monolog-bundle": "*",
         "symfony/process": "8.1.*",
