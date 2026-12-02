@@ -134,6 +134,8 @@ final class PersonnalitePolitiqueController extends AbstractController
                 'objet' => $ligne['objet'],
                 'titre' => $ligne['titre'],
                 'titreCourt' => $ligne['titreCourt'],
+                'dateScrutin' => $ligne['dateScrutin'],
+                'chambre' => $ligne['chambre'],
             ];
         }
 

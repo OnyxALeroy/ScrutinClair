@@ -5,6 +5,7 @@ namespace App\Repository;
 use App\Entity\Tag;
 use App\Entity\Texte;
 use App\Enum\Chambre;
+use App\Service\RechercheNormalisee;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
 use Doctrine\Persistence\ManagerRegistry;
 
@@ -21,20 +22,77 @@ class TexteRepository extends ServiceEntityRepository
     /**
      * @return Texte[]
      */
-    public function search(string $q, int $limit = 10): array
+    public function search(string $q, int $limit = 10, array $filtres = [], int $offset = 0): array
     {
-        $q = trim($q);
-        if ('' === $q) {
+        $mots = RechercheNormalisee::mots($q);
+        if ([] === $mots && [] === array_filter($filtres)) {
             return [];
         }
 
-        return $this->createQueryBuilder('t')
-            ->andWhere('LOWER(t.titre) LIKE LOWER(:q) OR LOWER(t.objet) LIKE LOWER(:q) OR LOWER(t.titreCourt) LIKE LOWER(:q) OR LOWER(t.synthese) LIKE LOWER(:q)')
-            ->setParameter('q', '%'.$q.'%')
-            ->orderBy('t.id', 'ASC')
-            ->setMaxResults($limit)
-            ->getQuery()
-            ->getResult();
+        $connection = $this->getEntityManager()->getConnection();
+        $champ = RechercheNormalisee::sql("concat_ws(' ', t.titre, t.objet, t.titre_court, t.synthese)");
+        $titre = RechercheNormalisee::sql("concat_ws(' ', t.titre, t.objet, t.titre_court)");
+        $conditions = [];
+        $scores = [];
+        $params = [];
+        foreach ($mots as $index => $mot) {
+            $key = 'mot'.$index;
+            $conditions[] = $champ.' ~ :'.$key;
+            $scores[] = '(CASE WHEN '.$titre.' ~ :'.$key.' THEN 1 ELSE 0 END)';
+            $params[$key] = RechercheNormalisee::motif($mot);
+        }
+        if (!empty($filtres['chambre'])) {
+            $conditions[] = 't.chambre = :chambre';
+            $params['chambre'] = $filtres['chambre'];
+        }
+        if (!empty($filtres['theme'])) {
+            $conditions[] = 'EXISTS (SELECT 1 FROM texte_tag tt JOIN tag tag ON tag.id = tt.tag_id WHERE tt.texte_id = t.id AND tag.slug = :theme)';
+            $params['theme'] = $filtres['theme'];
+        }
+        foreach (['depuis' => '>=', 'jusquau' => '<='] as $key => $operator) {
+            if (!empty($filtres[$key])) {
+                $conditions[] = 't.date_scrutin '.$operator.' :'.$key;
+                $params[$key] = $filtres[$key];
+            }
+        }
+        if (!empty($filtres['type'])) {
+            $objet = RechercheNormalisee::sql("concat_ws(' ', t.objet, t.titre)");
+            $conditions[] = match ($filtres['type']) {
+                'amendement' => $objet." LIKE '%amendement%'",
+                'motion' => $objet." LIKE '%motion%'",
+                'autre' => $objet." NOT LIKE '%amendement%' AND ".$objet." NOT LIKE '%motion%'",
+                default => '1 = 1',
+            };
+        }
+        foreach (['personne' => "concat_ws(' ', p.prenom, p.nom)", 'groupe' => "concat_ws(' ', g.nom, g.acronyme)"] as $key => $expression) {
+            $termes = RechercheNormalisee::mots((string) ($filtres[$key] ?? ''));
+            if ([] === $termes) {
+                continue;
+            }
+            $sousConditions = [];
+            foreach ($termes as $index => $mot) {
+                $param = $key.$index;
+                $sousConditions[] = RechercheNormalisee::sql($expression).' ~ :'.$param;
+                $params[$param] = RechercheNormalisee::motif($mot);
+            }
+            $join = 'personne' === $key ? 'JOIN personnalite_politique p ON p.id = v.personalite_id' : 'JOIN groupe_politique g ON g.id = v.groupe_politique_id';
+            $conditions[] = 'EXISTS (SELECT 1 FROM vote v '.$join.' WHERE v.texte_id = t.id AND '.implode(' AND ', $sousConditions).')';
+        }
+
+        $ordre = [] === $scores ? '' : implode(' + ', $scores).' DESC, ';
+        $sql = 'SELECT t.id FROM texte t WHERE '.([] === $conditions ? '1 = 1' : implode(' AND ', $conditions))
+            .' ORDER BY '.$ordre.'t.date_scrutin DESC NULLS LAST, t.id DESC LIMIT '.max(1, min($limit, 100)).' OFFSET '.max(0, $offset);
+        $ids = $connection->fetchFirstColumn($sql, $params);
+        if ([] === $ids) {
+            return [];
+        }
+        $textes = $this->findBy(['id' => $ids]);
+        $parId = [];
+        foreach ($textes as $texte) {
+            $parId[$texte->getId()] = $texte;
+        }
+
+        return array_values(array_map(static fn ($id) => $parId[$id], $ids));
     }
 
     /**

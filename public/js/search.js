@@ -79,7 +79,9 @@
     }
 
     function fetchSuggestions(query) {
-        fetch(apiUrl + '?q=' + encodeURIComponent(query))
+        var params = new URLSearchParams(new FormData(form));
+        params.set('q', query);
+        fetch(apiUrl + '?' + params.toString())
             .then(function (response) {
                 return response.ok ? response.json() : [];
             })

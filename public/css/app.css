@@ -610,6 +610,53 @@ svg {
     line-height: 1.5;
 }
 
+.search-filters {
+    margin-top: 0.9rem;
+    text-align: left;
+    color: var(--text);
+}
+
+.search-filters summary {
+    cursor: pointer;
+    font-weight: 700;
+}
+
+.search-filters__grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+    gap: 0.75rem;
+    margin: 1rem 0;
+}
+
+.search-filters label {
+    display: grid;
+    gap: 0.3rem;
+    font-size: 0.9rem;
+    font-weight: 600;
+}
+
+.search-filters input,
+.search-filters select {
+    width: 100%;
+    min-width: 0;
+    padding: 0.65rem;
+    color: var(--text);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 0.55rem;
+    font: inherit;
+}
+
+.search-filters__button {
+    padding: 0.65rem 1rem;
+    color: var(--primary-contrast);
+    background: var(--primary);
+    border: 0;
+    border-radius: 0.55rem;
+    cursor: pointer;
+    font: inherit;
+}
+
 /* --------------------------------------------------------------------------
    Bandeau de fonctionnalités
    -------------------------------------------------------------------------- */
@@ -738,6 +785,19 @@ svg {
 .results__titre {
     font-weight: 700;
     line-height: 1.35;
+}
+
+.results__meta {
+    display: block;
+    margin-top: 0.3rem;
+    color: var(--muted);
+    font-size: 0.85rem;
+}
+
+.results details > summary {
+    padding: 0.9rem;
+    cursor: pointer;
+    font-weight: 700;
 }
 
 .results .synthese {
@@ -2524,6 +2584,20 @@ a.vote__nom:hover {
 
     .site-header__inner {
         padding: 0.7rem 1rem;
+        flex-wrap: wrap;
+        gap: 0.35rem;
+    }
+
+    .site-nav {
+        flex-basis: 100%;
+        min-width: 0;
+        overflow-x: auto;
+        scrollbar-width: thin;
+    }
+
+    .site-nav a {
+        flex: 0 0 auto;
+        white-space: nowrap;
     }
 
     .hero {

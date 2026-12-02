@@ -5,6 +5,7 @@ namespace App\Repository;
 use App\Entity\GroupePolitique;
 use App\Entity\PersonnalitePolitique;
 use App\Enum\Chambre;
+use App\Service\RechercheNormalisee;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
 use Doctrine\Persistence\ManagerRegistry;
 
@@ -30,14 +31,27 @@ class PersonnalitePolitiqueRepository extends ServiceEntityRepository
             return [];
         }
 
-        return $this->createQueryBuilder('p')
-            ->andWhere('LOWER(p.nom) LIKE LOWER(:q) OR LOWER(p.prenom) LIKE LOWER(:q)')
-            ->setParameter('q', '%'.$q.'%')
-            ->orderBy('p.nom', 'ASC')
-            ->addOrderBy('p.prenom', 'ASC')
-            ->setMaxResults($limit)
-            ->getQuery()
-            ->getResult();
+        $mots = RechercheNormalisee::mots($q);
+        if ([] === $mots) {
+            return [];
+        }
+        $champ = RechercheNormalisee::sql("concat_ws(' ', p.nom, p.prenom)");
+        $conditions = [];
+        $params = [];
+        foreach ($mots as $index => $mot) {
+            $conditions[] = $champ.' ~ :mot'.$index;
+            $params['mot'.$index] = RechercheNormalisee::motif($mot);
+        }
+        $ids = $this->getEntityManager()->getConnection()->fetchFirstColumn(
+            'SELECT p.id FROM personnalite_politique p WHERE '.implode(' AND ', $conditions).' ORDER BY p.nom, p.prenom LIMIT '.max(1, min(100, $limit)),
+            $params,
+        );
+        if ([] === $ids) {
+            return [];
+        }
+        $personnes = $this->findBy(['id' => $ids], ['nom' => 'ASC', 'prenom' => 'ASC']);
+
+        return $personnes;
     }
 
     /**

@@ -55,7 +55,7 @@
             {% if themesVotes %}
                 <div class="theme-votes">
                     <h3 class="theme-votes__titre">Votes par thème</h3>
-                    <p class="theme-votes__aide">Un texte peut relever de plusieurs thèmes.</p>
+                    <p class="theme-votes__aide">Un scrutin peut relever de plusieurs thèmes. Ces nombres recensent les votes enregistrés : ils ne résument pas, à eux seuls, une position sur le thème.</p>
 
                     {% for groupe in themesVotes %}
                         <details class="theme-votes__groupe"{% if loop.first %} open{% endif %}>
@@ -75,6 +75,7 @@
                                             {{ vote.titreCourt ?? (vote.objet ?? vote.titre)|titre_court }}
                                         </a>
                                         <span class="scrutin__vote scrutin__vote--{{ vote.statut|lower }}">{{ vote.statut }}</span>
+                                        <small>{{ vote.chambre.label }}{% if vote.dateScrutin %} · {{ vote.dateScrutin|date('d/m/Y') }}{% endif %}</small>
                                     </li>
                                 {% endfor %}
                             </ul>
@@ -98,6 +99,7 @@
                                     {{ vote.texte.titreCourt ?? (vote.texte.titreLong|titre_court) }}
                                 </a>
                                 <span class="scrutin__vote scrutin__vote--{{ vote.statut|lower }}">{{ vote.statut }}</span>
+                                <small>{{ vote.texte.chambre.label }}{% if vote.texte.dateScrutin %} · {{ vote.texte.dateScrutin|date('d/m/Y') }}{% endif %}</small>
                             </li>
                         {% endfor %}
                     </ul>

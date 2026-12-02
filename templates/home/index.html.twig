@@ -33,19 +33,50 @@
                 </button>
             </div>
             <ul id="texte-suggestions" class="search__list" role="listbox"></ul>
+            <details class="search-filters"{% if query.filtres is not empty %} open{% endif %}>
+                <summary>Filtres des scrutins</summary>
+                <div class="search-filters__grid">
+                    <label>Chambre
+                        <select name="chambre">
+                            <option value="">Toutes</option>
+                            <option value="AN" {{ query.chambre == 'AN' ? 'selected' }}>Assemblée nationale</option>
+                            <option value="SENAT" {{ query.chambre == 'SENAT' ? 'selected' }}>Sénat</option>
+                        </select>
+                    </label>
+                    <label>Type de scrutin
+                        <select name="type">
+                            <option value="">Tous</option>
+                            <option value="amendement" {{ query.type == 'amendement' ? 'selected' }}>Amendement</option>
+                            <option value="motion" {{ query.type == 'motion' ? 'selected' }}>Motion</option>
+                            <option value="autre" {{ query.type == 'autre' ? 'selected' }}>Autre scrutin</option>
+                        </select>
+                    </label>
+                    <label>Thème
+                        <select name="theme">
+                            <option value="">Tous</option>
+                            {% for tag in tags %}<option value="{{ tag.slug }}" {{ query.theme == tag.slug ? 'selected' }}>{{ tag.nom }}</option>{% endfor %}
+                        </select>
+                    </label>
+                    <label>Personnalité ayant voté <input name="personne" value="{{ query.personne }}" maxlength="100" placeholder="Nom ou prénom"></label>
+                    <label>Groupe ayant voté <input name="groupe" value="{{ query.groupe }}" maxlength="100" placeholder="Nom ou sigle"></label>
+                    <label>Du <input type="date" name="depuis" value="{{ query.depuis }}"></label>
+                    <label>Au <input type="date" name="jusquau" value="{{ query.jusquau }}"></label>
+                </div>
+                <button class="search-filters__button" type="submit">Appliquer les filtres</button>
+            </details>
         </form>
     </section>
 
-    {% if q != '' %}
+    {% if recherche %}
         {% set totalResultats = textes|length + groupes|length + personnalites|length %}
 
         <div class="section-title">
             <h2>Résultats</h2>
-            <span>{{ totalResultats }} résultat{{ totalResultats > 1 ? 's' : '' }} pour « {{ q }} »</span>
+            <span>{{ totalResultats }} résultat{{ totalResultats > 1 ? 's' : '' }} affiché{{ totalResultats > 1 ? 's' : '' }}{% if q %} pour « {{ q }} »{% endif %}</span>
         </div>
 
         {% if totalResultats == 0 %}
-            <p class="empty-state">Aucun résultat ne correspond à «&nbsp;{{ q }}&nbsp;».</p>
+            <p class="empty-state">Aucun résultat ne correspond à votre recherche. Essayez d'autres mots ou élargissez les filtres.</p>
         {% endif %}
 
         {% if groupes %}
@@ -62,7 +93,7 @@
                             </a>
                         </li>
                     {% endfor %}
-                </section>
+                </ul>
             </section>
         {% endif %}
 
@@ -92,16 +123,30 @@
             <section class="result-bloc" aria-label="Textes de loi">
                 <h3 class="result-bloc__title">Textes de loi</h3>
                 <ul class="results">
-                    {% for texte in textes %}
+                    {% for dossier in dossiers %}
                         <li>
+                            {% if dossier|length > 1 %}<details><summary>{{ dossier|length }} scrutins du même dossier — {{ dossier[0].synthese ?? dossier[0].titreLong }}</summary><ul class="results">{% endif %}
+                            {% for texte in dossier %}
+                            {% if dossier|length > 1 %}<li>{% endif %}
                             <a href="{{ path('app_texte_show', { id: texte.id }) }}">
                                 <span class="results__titre">{{ texte.titreCourt ?? (texte.titreLong|titre_court) }}</span>
+                                <span class="results__meta">{{ texte.chambre.label }}{% if texte.dateScrutin %} · {{ texte.dateScrutin|date('d/m/Y') }}{% endif %}{% if texte.resultat %} · {{ texte.resultat }}{% endif %}</span>
                                 {% if texte.synthese %}<span class="synthese">{{ texte.synthese }}</span>{% endif %}
                             </a>
+                            {% if dossier|length > 1 %}</li>{% endif %}
+                            {% endfor %}
+                            {% if dossier|length > 1 %}</ul></details>{% endif %}
                         </li>
                     {% endfor %}
                 </ul>
             </section>
+        {% endif %}
+        {% if query.page > 1 or pageSuivante %}
+            <nav class="pagination" aria-label="Pages de scrutins">
+                {% if query.page > 1 %}<a class="pagination__link" href="{{ path('app_home', app.request.query.all|merge({page: query.page - 1})) }}">Page précédente</a>{% endif %}
+                <span class="pagination__status">Page {{ query.page }}</span>
+                {% if pageSuivante %}<a class="pagination__link" href="{{ path('app_home', app.request.query.all|merge({page: query.page + 1})) }}">Page suivante</a>{% endif %}
+            </nav>
         {% endif %}
     {% else %}
         <section class="features" aria-label="Ce que propose ScrutinClair">
@@ -113,7 +158,7 @@
                     </svg>
                 </span>
                 <h3>Expliqué simplement</h3>
-                <p>Chaque texte est résumé en clair, à partir du contenu officiel, pour aller à l’essentiel.</p>
+                <p>Quand il est disponible, un résumé généré à partir d'un document officiel aide à aller à l’essentiel.</p>
             </article>
             <article class="feature">
                 <span class="feature__icon" aria-hidden="true">

@@ -117,7 +117,7 @@ class VoteRepository extends ServiceEntityRepository
     {
         $rows = $this->createQueryBuilder('v')
             ->select('v.id AS voteId', 'v.statut AS statut')
-            ->addSelect('t.id AS texteId', 't.objet AS objet', 't.titre AS titre', 't.titreCourt AS titreCourt')
+            ->addSelect('t.id AS texteId', 't.objet AS objet', 't.titre AS titre', 't.titreCourt AS titreCourt', 't.dateScrutin AS dateScrutin', 't.chambre AS chambre')
             ->addSelect('tag.id AS tagId', 'tag.nom AS tagNom', 'tag.slug AS tagSlug', 'tag.couleur AS tagCouleur')
             ->join('v.texte', 't')
             ->join('t.themes', 'tag')
@@ -135,6 +135,8 @@ class VoteRepository extends ServiceEntityRepository
             'objet' => $row['objet'],
             'titre' => $row['titre'],
             'titreCourt' => $row['titreCourt'],
+            'dateScrutin' => $row['dateScrutin'],
+            'chambre' => $row['chambre'],
             'tagId' => (int) $row['tagId'],
             'tagNom' => $row['tagNom'],
             'tagSlug' => $row['tagSlug'],

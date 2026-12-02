@@ -10,9 +10,11 @@
                     {% if 'amendement' in objetBas %}
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h11l5 5v11H4z"></path><path d="M15 4v5h5"></path></svg>
                         Amendement
+                    {% elseif 'motion' in objetBas %}
+                        Motion
                     {% else %}
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h9l4 4v14H6z"></path><path d="M15 3v4h4"></path><path d="M9 12h6"></path><path d="M9 16h6"></path></svg>
-                        Texte de loi
+                        Scrutin
                     {% endif %}
                 </span>
                 {% if texte.vulgarisation %}
@@ -24,6 +26,12 @@
             </div>
 
             <h1>{{ titreAffiche }}</h1>
+
+            <p class="texte-meta">
+                {% if texte.dateScrutin %}Scrutin du {{ texte.dateScrutin|date('d/m/Y') }}{% else %}Date du scrutin inconnue{% endif %}
+                {% if texte.resultat %} · Résultat : {{ texte.resultat }}{% endif %}
+                {% if texte.importeAt %} · Données importées le {{ texte.importeAt|date('d/m/Y') }}{% endif %}
+            </p>
 
             {% if titreAffiche != texte.titreLong %}
                 <p class="texte-titre-officiel">
@@ -79,11 +87,13 @@
                 <div class="vulgarisation__body">
                     {{ vulgarisation|markdown_to_html }}
                 </div>
-                {% if aiActif %}
-                    <p class="ia-note">Résumé vulgarisé généré automatiquement par une intelligence artificielle. Il peut comporter des imprécisions : seul le texte officiel fait foi.</p>
-                {% else %}
-                    <p class="ia-note">La génération par IA est désactivée sur cette instance : ce résumé a été produit précédemment, aucun nouveau résumé ne sera généré.</p>
+                <p class="ia-note">Résumé généré automatiquement par IA{% if texte.vulgarisationAt %} le {{ texte.vulgarisationAt|date('d/m/Y') }}{% endif %}. Il peut comporter des imprécisions : seul le texte officiel fait foi.{% if not aiActif %} La génération est désactivée sur cette instance.{% endif %}</p>
+                {% if documentVulgariseUrl %}
+                    <p class="ia-note"><a href="{{ documentVulgariseUrl }}" target="_blank" rel="noopener noreferrer">Document du dossier utilisé pour ce résumé</a>. Cette version n'est pas nécessairement celle examinée lors du scrutin.</p>
+                {% elseif not texte.vulgarisationAmendementUid %}
+                    <p class="ia-note">Résumé ancien : la version précise et la couverture du document utilisé ne sont pas connues.</p>
                 {% endif %}
+                {% if texte.vulgarisationAmendementUid %}<p class="ia-note">Amendement utilisé : {{ texte.vulgarisationAmendementUid }}. Le lien du scrutin permet d'accéder à sa source officielle.</p>{% endif %}
             {% else %}
                 <p class="vulgarisation__placeholder">
                     {% if not aiActif %}
@@ -117,6 +127,7 @@
                 <h2>Votes des {{ texte.chambre.libelleElus }}</h2>
             </div>
             <div class="votes-scroll">
+                <p class="ia-note">Un vote individuel enregistré ne suffit pas, à lui seul, à résumer la position d'une personne sur l'ensemble d'un sujet.</p>
                 <ul class="votes">
                     {% for vote in texte.votes %}
                         <li class="vote vote--{{ vote.statut|lower }}">

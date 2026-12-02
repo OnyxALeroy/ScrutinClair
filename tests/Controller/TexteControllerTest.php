@@ -107,6 +107,23 @@ final class TexteControllerTest extends WebTestCase
         self::assertResponseStatusCodeSame(404);
     }
 
+    public function testAfficheLeDecompteOfficielEtSignaleLesVotesManquants(): void
+    {
+        $client = static::createClient();
+        $em = static::getContainer()->get(EntityManagerInterface::class);
+        $texte = $this->createTexte($em, bin2hex(random_bytes(6)));
+        $texte->setDateScrutin(new \DateTimeImmutable('2025-04-12'))
+            ->setPourOfficiel(10)->setContreOfficiel(5)->setAbstentionsOfficielles(2);
+        $em->flush();
+        $this->texteId = $texte->getId();
+
+        $client->request('GET', '/textes/'.$this->texteId);
+        self::assertResponseIsSuccessful();
+        self::assertSelectorTextContains('.texte-meta', '12/04/2025');
+        self::assertSelectorTextContains('body', 'Décompte officiel');
+        self::assertSelectorTextContains('body', 'ne correspond pas entièrement');
+    }
+
     public function testShowDisplaysVulgarisationWhenSet(): void
     {
         $client = static::createClient();
@@ -191,6 +208,23 @@ final class TexteControllerTest extends WebTestCase
         self::assertResponseIsSuccessful();
         self::assertSelectorTextContains('.vulgarisation__body', 'Un résumé déjà généré '.$token.'.');
         self::assertSelectorTextContains('.ia-note', 'désactivée sur cette instance');
+    }
+
+    public function testShowLinksTheExactDocumentUsedForTheAiSummary(): void
+    {
+        $client = static::createClient();
+        $em = static::getContainer()->get(EntityManagerInterface::class);
+        $texte = $this->createTexte($em, bin2hex(random_bytes(6)));
+        $texte->setVulgarisation('Résumé de test.')
+            ->setVulgarisationSource('amendement:AMANR123;document:PRJLANR123');
+        $em->flush();
+        $this->texteId = $texte->getId();
+
+        $client->request('GET', '/textes/'.$this->texteId);
+        self::assertResponseIsSuccessful();
+        self::assertSelectorExists('a[href="https://www.assemblee-nationale.fr/dyn/opendata/PRJLANR123.html"]');
+        self::assertSelectorTextContains('body', 'AMANR123');
+        self::assertSelectorTextContains('body', 'pas nécessairement celle examinée');
     }
 
     public function testShowDisplaysThemeChips(): void

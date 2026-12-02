@@ -2,15 +2,17 @@
 
 namespace App\Controller;
 
+use App\Dto\RechercheQuery;
 use App\Entity\Tag;
 use App\Entity\Texte;
 use App\Repository\GroupePolitiqueRepository;
 use App\Repository\PersonnalitePolitiqueRepository;
+use App\Repository\TagRepository;
 use App\Repository\TexteRepository;
+use App\Service\AssembleeUrls;
 use App\Service\TitreCourtGenerator;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\JsonResponse;
-use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Attribute\MapQueryString;
 use Symfony\Component\Routing\Attribute\Route;
@@ -23,18 +25,34 @@ final class HomeController extends AbstractController
 
     #[Route('/', name: 'app_home', methods: ['GET'])]
     public function index(
-        Request $request,
         TexteRepository $texteRepository,
         GroupePolitiqueRepository $groupeRepository,
         PersonnalitePolitiqueRepository $personnaliteRepository,
+        TagRepository $tagRepository,
+        #[MapQueryString] RechercheQuery $query = new RechercheQuery(),
     ): Response {
-        $q = trim((string) $request->query->get('q', ''));
+        $q = trim($query->q);
+        $filtres = $query->filtres();
+        $recherche = '' !== $q || [] !== $filtres;
+        $textes = $recherche ? $texteRepository->search($q, 51, $filtres, ($query->page - 1) * 50) : [];
+        $pageSuivante = \count($textes) > 50;
+        $textes = \array_slice($textes, 0, 50);
+        $dossiers = [];
+        foreach ($textes as $texte) {
+            $cle = $texte->getDossierRef() ?: 'texte:'.$texte->getId();
+            $dossiers[$cle][] = $texte;
+        }
 
         return $this->render('home/index.html.twig', [
             'q' => $q,
-            'textes' => '' === $q ? [] : $texteRepository->search($q, 20),
-            'groupes' => '' === $q ? [] : $groupeRepository->search($q, 10),
-            'personnalites' => '' === $q ? [] : $personnaliteRepository->search($q, 12),
+            'query' => $query,
+            'recherche' => $recherche,
+            'textes' => $textes,
+            'dossiers' => $dossiers,
+            'pageSuivante' => $pageSuivante,
+            'tags' => $tagRepository->findAvecTextes(),
+            'groupes' => '' === $q || [] !== $filtres || $query->page > 1 ? [] : $groupeRepository->search($q, 10),
+            'personnalites' => '' === $q || [] !== $filtres || $query->page > 1 ? [] : $personnaliteRepository->search($q, 12),
         ]);
     }
 
@@ -43,7 +61,7 @@ final class HomeController extends AbstractController
         TexteRepository $texteRepository,
         GroupePolitiqueRepository $groupeRepository,
         PersonnalitePolitiqueRepository $personnaliteRepository,
-        #[MapQueryString] \App\Dto\RechercheQuery $query = new \App\Dto\RechercheQuery(),
+        #[MapQueryString] RechercheQuery $query = new RechercheQuery(),
     ): JsonResponse {
         $q = trim((string) $query->q);
         if ('' === $q) {
@@ -51,8 +69,9 @@ final class HomeController extends AbstractController
         }
 
         $items = [];
+        $filtres = $query->filtres();
 
-        foreach ($groupeRepository->search($q, 5) as $groupe) {
+        foreach ([] === $filtres ? $groupeRepository->search($q, 5) : [] as $groupe) {
             $items[] = [
                 'type' => 'parti',
                 'label' => $groupe->getLibelleCourt(),
@@ -61,7 +80,7 @@ final class HomeController extends AbstractController
             ];
         }
 
-        foreach ($personnaliteRepository->search($q, 5) as $personnalite) {
+        foreach ([] === $filtres ? $personnaliteRepository->search($q, 5) : [] as $personnalite) {
             $items[] = [
                 'type' => 'personnalite',
                 'label' => $personnalite->getNomComplet(),
@@ -70,11 +89,11 @@ final class HomeController extends AbstractController
             ];
         }
 
-        foreach ($texteRepository->search($q, 10) as $texte) {
+        foreach ($texteRepository->search($q, 10, $filtres) as $texte) {
             $items[] = [
                 'type' => 'texte',
                 'label' => $this->titreAffiche($texte),
-                'sub' => $texte->getSynthese(),
+                'sub' => implode(' · ', array_filter([$texte->getChambre()->label(), $texte->getDateScrutin()?->format('d/m/Y'), $texte->getSynthese()])),
                 'url' => $this->generateUrl('app_texte_show', ['id' => $texte->getId()]),
             ];
         }
@@ -83,7 +102,7 @@ final class HomeController extends AbstractController
     }
 
     #[Route('/api/textes', name: 'app_textes_search', methods: ['GET'])]
-    public function searchTextes(TexteRepository $texteRepository, #[MapQueryString] \App\Dto\RechercheQuery $query = new \App\Dto\RechercheQuery()): JsonResponse
+    public function searchTextes(TexteRepository $texteRepository, #[MapQueryString] RechercheQuery $query = new RechercheQuery()): JsonResponse
     {
         $q = trim((string) $query->q);
 
@@ -103,10 +122,11 @@ final class HomeController extends AbstractController
     }
 
     #[Route('/textes/{id}', name: 'app_texte_show', methods: ['GET'])]
-    public function show(Texte $texte): Response
+    public function show(Texte $texte, AssembleeUrls $urls): Response
     {
         return $this->render('texte/show.html.twig', [
             'texte' => $texte,
+            'documentVulgariseUrl' => null !== $texte->getVulgarisationDocumentUid() ? $urls->documentHtmlUrl($texte->getVulgarisationDocumentUid()) : null,
         ]);
     }
 

@@ -3,6 +3,7 @@
 namespace App\Repository;
 
 use App\Entity\GroupePolitique;
+use App\Service\RechercheNormalisee;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
 use Doctrine\Persistence\ManagerRegistry;
 
@@ -28,13 +29,23 @@ class GroupePolitiqueRepository extends ServiceEntityRepository
             return [];
         }
 
-        return $this->createQueryBuilder('g')
-            ->andWhere('LOWER(g.nom) LIKE LOWER(:q) OR LOWER(g.acronyme) LIKE LOWER(:q)')
-            ->setParameter('q', '%'.$q.'%')
-            ->orderBy('g.ordre', 'ASC')
-            ->setMaxResults($limit)
-            ->getQuery()
-            ->getResult();
+        $mots = RechercheNormalisee::mots($q);
+        if ([] === $mots) {
+            return [];
+        }
+        $champ = RechercheNormalisee::sql("concat_ws(' ', g.nom, g.acronyme)");
+        $conditions = [];
+        $params = [];
+        foreach ($mots as $index => $mot) {
+            $conditions[] = $champ.' ~ :mot'.$index;
+            $params['mot'.$index] = RechercheNormalisee::motif($mot);
+        }
+        $ids = $this->getEntityManager()->getConnection()->fetchFirstColumn(
+            'SELECT g.id FROM groupe_politique g WHERE '.implode(' AND ', $conditions).' ORDER BY g.ordre LIMIT '.max(1, min(100, $limit)),
+            $params,
+        );
+
+        return [] === $ids ? [] : $this->findBy(['id' => $ids], ['ordre' => 'ASC']);
     }
 
     /**
